@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#151618">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Mi Música · Gym</title>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;800&display=swap" rel="stylesheet" crossorigin="anonymous">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{color-scheme:dark;--bg:#151618;--panel:#232529;--steel:#3a3d43;--chalk:#f1eee6;--dim:#9a9ca3;--red:#e5372d}
@@ -149,7 +149,8 @@ footer{box-shadow:0 -14px 34px rgba(0,0,0,.55)}
 const $ = id => document.getElementById(id);
 const audio = $('audio');
 let db, songs = [], view = 'Biblioteca', queue = [], pos = 0, url = '', shuffle = false, repeat = false, fails = 0, lastSave = 0, wl = null, restEnd = 0, restT, ctx;
-let pref = {};
+let pref = {}, played = new Set(), trail = [];
+const resetShuffle = () => { played.clear(); trail = []; };
 try { pref = JSON.parse(localStorage.getItem('mm') || '{}'); } catch (e) {}
 const savePref = () => { try { localStorage.setItem('mm', JSON.stringify(pref)); } catch (e) {} };
 const SPEEDS = [1, 1.25, 1.5, 0.75];
@@ -157,7 +158,7 @@ const PLATES = [{ c: '#d8312a', kg: 25, t: '#fff' }, { c: '#1f5fbf', kg: 20, t: 
 const plate = s => PLATES[[...s.artist].reduce((n, c) => n + c.charCodeAt(0), 0) % 5];
 
 // Ajustes
-function setShuffle(v) { shuffle = v; $('sh').className = v ? 'on' : ''; $('sh').setAttribute('aria-pressed', v); pref.shuffle = v; savePref(); }
+function setShuffle(v) { if (v !== shuffle) resetShuffle(); shuffle = v; $('sh').className = v ? 'on' : ''; $('sh').setAttribute('aria-pressed', v); pref.shuffle = v; savePref(); }
 function setRepeat(v) { repeat = v; $('rp').className = v ? 'on' : ''; $('rp').setAttribute('aria-pressed', v); pref.repeat = v; savePref(); }
 function setSpeed(r) { audio.defaultPlaybackRate = audio.playbackRate = r; $('spd').textContent = r + '×'; pref.speed = r; savePref(); }
 $('sh').onclick = () => setShuffle(!shuffle);
@@ -170,13 +171,14 @@ $('sort').onchange = () => { pref.sort = $('sort').value; savePref(); render(); 
 // Mantener la pantalla encendida (opcional, útil si dejas el teléfono apoyado)
 async function wake(on) {
   try {
-    if (on) { wl = await navigator.wakeLock.request('screen'); wl.onrelease = () => { wl = null; }; }
+    if (on) { wl = await navigator.wakeLock.request('screen'); wl.onrelease = () => { wl = null; $('wk').className = ''; $('wk').setAttribute('aria-pressed', false); }; }
     else if (wl) { await wl.release(); wl = null; }
     pref.wake = on; savePref();
   } catch (e) { $('msg').textContent = 'Tu navegador no permite mantener la pantalla encendida.'; on = false; pref.wake = false; }
   $('wk').className = on ? 'on' : ''; $('wk').setAttribute('aria-pressed', on);
 }
 $('wk').onclick = () => wake(!wl);
+if (pref.wake) wake(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && pref.wake && !wl) wake(true); });
 
 // Temporizador de descanso: la música sigue sonando
@@ -256,13 +258,14 @@ async function loadFolder(list) {
   const metas = [];
   for (const f of files) {
     const t = await tags(f), parts = f.name.replace(/\.[^.]+$/, '').split(' - '), prev = old.get(f.name + '|' + f.size);
-    metas.push({ title: t.title || parts.pop(), artist: t.artist || parts.join(' - ') || 'Desconocido', blob: f, name: f.name, size: f.size, fav: prev ? prev.fav : false, list: prev ? prev.list : '' });
+    const fileTitle = parts.pop();
+    metas.push({ title: prev?.edited ? prev.title : t.title || fileTitle, artist: prev?.edited ? prev.artist : t.artist || parts.join(' - ') || 'Desconocido', edited: !!prev?.edited, blob: f, name: f.name, size: f.size, fav: prev ? prev.fav : false, list: prev ? prev.list : '' });
   }
   const tx = db.transaction('songs', 'readwrite'), os = tx.objectStore('songs');
   os.clear(); metas.forEach(m => os.add(m));
   tx.oncomplete = () => {
     navigator.storage?.persist?.();
-    audio.pause(); audio.removeAttribute('src'); queue = []; pos = 0; $('title').textContent = 'Nada sonando'; $('artist').textContent = 'Elige una canción';
+    unload();
     pref.folder = name; pref.last = null; pref.time = 0; savePref(); view = 'Biblioteca';
     $('msg').textContent = metas.length + (metas.length === 1 ? ' canción' : ' canciones') + ' de “' + name + '”.'; load();
   };
@@ -289,6 +292,7 @@ const isCurrent = s => queue[pos]?.id === s.id;
 function render() {
   $('folder').textContent = pref.folder ? '📁 ' + pref.folder + ' · ' + songs.length + (songs.length === 1 ? ' canción' : ' canciones') : '';
   const lists = [...new Set(songs.map(s => s.list).filter(Boolean))];
+  if (view !== 'Favoritas' && !lists.includes(view)) view = 'Biblioteca';
   $('tabs').replaceChildren(...['Biblioteca', 'Favoritas', ...lists].map(n => {
     const b = button(n, () => { view = n; $('q').value = ''; render(); });
     b.className = n === view ? 'on' : ''; return b;
@@ -322,14 +326,33 @@ function menu(s) {
     mk('✏️ Editar título y artista', () => {
       const ti = prompt('Título', s.title); if (ti === null) return;
       const ar = prompt('Artista', s.artist); if (ar === null) return;
-      s.title = ti.trim() || s.title; s.artist = ar.trim() || s.artist; save(s);
+      s.title = ti.trim() || s.title; s.artist = ar.trim() || s.artist; s.edited = true; save(s);
+      const cur = queue[pos];
+      if (cur?.id === s.id) { cur.title = $('title').textContent = s.title; cur.artist = $('artist').textContent = s.artist; if (navigator.mediaSession?.metadata) Object.assign(navigator.mediaSession.metadata, { title: s.title, artist: s.artist }); }
+      else queue.filter(x => x.id === s.id).forEach(x => Object.assign(x, s));
     }),
     mk('📋 Añadir a una lista', () => { const n = prompt('Nombre de la lista, por ejemplo Pecho o Cardio (vacío para quitar)', s.list); if (n !== null) { s.list = n.trim(); save(s); } }),
-    mk('🗑 Borrar de la app', () => { if (confirm('¿Borrar de la app?')) store().delete(s.id).onsuccess = () => load(); }),
+    mk('🗑 Borrar de la app', () => { if (confirm('¿Borrar de la app?')) store().delete(s.id).onsuccess = () => { forget(s.id); load(); }; }),
     button('Cancelar', () => d.close()));
   d.onclose = () => d.remove(); document.body.append(d); d.showModal();
 }
-function save(s) { store().put(s).onsuccess = render; }
+function save(s) { queue.filter(x => x.id === s.id).forEach(x => Object.assign(x, s)); store().put(s).onsuccess = render; }
+function unload() {
+  audio.pause(); audio.removeAttribute('src'); audio.load(); queue = []; pos = 0; resetShuffle();
+  $('title').textContent = 'Nada sonando'; $('artist').textContent = 'Elige una canción';
+  $('kg').textContent = '♪'; $('disc').style.removeProperty('--c'); $('disc').style.color = '';
+  $('cur').textContent = $('dur').textContent = '0:00'; $('seek').value = 0; $('seek').style.setProperty('--p', '0%');
+}
+function forget(id) {
+  const i = queue.findIndex(x => x.id === id);
+  if (i < 0) return;
+  const current = i === pos, playing = !audio.paused;
+  queue.splice(i, 1); trail = [];
+  if (i < pos) pos--;
+  if (!current) return;
+  if (!queue.length) return unload();
+  pos %= queue.length; start(playing);
+}
 $('q').oninput = render;
 
 // Carátula para la pantalla de bloqueo: una pesa con su color y su peso
@@ -343,13 +366,13 @@ function cover(s) {
   return c.toDataURL('image/png');
 }
 
-function play(list, i) { queue = [...list]; pos = i; fails = 0; start(); }
+function play(list, i) { queue = [...list]; pos = i; fails = 0; resetShuffle(); start(); }
 function start(auto = true, t = 0) {
   const s = queue[pos];
   if (!s) return;
   if (url) URL.revokeObjectURL(url);
   audio.src = url = URL.createObjectURL(s.blob);
-  if (t) audio.onloadedmetadata = () => { audio.currentTime = t; audio.onloadedmetadata = null; };
+  audio.onloadedmetadata = t ? () => { audio.currentTime = t; audio.onloadedmetadata = null; } : null;
   if (auto) audio.play().catch(() => $('msg').textContent = 'Toca ▶ para reproducir.');
   if ('mediaSession' in navigator)
     navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, artwork: [{ src: cover(s), sizes: '256x256', type: 'image/png' }] });
@@ -361,8 +384,15 @@ function start(auto = true, t = 0) {
 function step(d) {
   if (!queue.length) return;
   if (d < 0 && audio.currentTime > 3) { audio.currentTime = 0; return; }
-  if (shuffle && queue.length > 1) { let n; do n = Math.floor(Math.random() * queue.length); while (n === pos); pos = n; }
-  else pos = (pos + d + queue.length) % queue.length;
+  if (shuffle && queue.length > 1) {
+    if (d < 0 && trail.length) pos = trail.pop();
+    else {
+      played.add(queue[pos].id); trail.push(pos);
+      let left = queue.map((_, i) => i).filter(i => !played.has(queue[i].id));
+      if (!left.length) { played.clear(); left = queue.map((_, i) => i).filter(i => i !== pos); }
+      pos = left[Math.floor(Math.random() * left.length)];
+    }
+  } else pos = (pos + d + queue.length) % queue.length;
   start();
 }
 function mix() {
@@ -383,7 +413,10 @@ $('seek').oninput = () => {
   if (audio.duration) audio.currentTime = $('seek').value / 1000 * audio.duration;
   $('seek').style.setProperty('--p', $('seek').value / 10 + '%');
 };
-function toggle() { if (audio.src) audio.paused ? audio.play() : audio.pause(); }
+function toggle() {
+  if (!audio.getAttribute('src')) { const l = visible(); if (l.length) play(l, shuffle ? Math.floor(Math.random() * l.length) : 0); return; }
+  audio.paused ? audio.play().catch(() => $('msg').textContent = 'No se pudo reproducir esa canción.') : audio.pause();
+}
 audio.onended = () => repeat ? audio.play() : step(1);
 audio.onplay = () => { document.body.classList.add('playing'); $('pp').textContent = '⏸'; fails = 0; if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; };
 audio.onpause = () => { document.body.classList.remove('playing'); $('pp').textContent = '▶'; if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; };
@@ -401,7 +434,7 @@ if ('mediaSession' in navigator) {
   h('seekbackward', () => { audio.currentTime -= 10; }); h('seekforward', () => { audio.currentTime += 10; });
 }
 addEventListener('keydown', e => {
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return;
+  if (/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return;
   if (e.key === ' ') { e.preventDefault(); toggle(); }
   else if (e.key === 'ArrowRight') e.shiftKey ? step(1) : audio.currentTime += 10;
   else if (e.key === 'ArrowLeft') e.shiftKey ? step(-1) : audio.currentTime -= 10;

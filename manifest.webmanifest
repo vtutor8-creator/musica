@@ -2,6 +2,7 @@
   "name": "Mi Música Gym",
   "short_name": "Mi Música",
   "description": "Reproductor de música local para entrenar",
+  "id": "./",
   "lang": "es",
   "start_url": "./",
   "scope": "./",

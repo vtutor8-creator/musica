@@ -11,8 +11,10 @@ Reproductor de música **local** para entrenar. Funciona en Android como app ins
 ## Publicar en GitHub Pages
 
 1. Crea un repositorio nuevo en GitHub y sube estos archivos (en la web: **Add file → Upload files**).
-2. Ve a **Settings → Pages**. En **Source** elige **Deploy from a branch**, rama `main`, carpeta `/ (root)` y guarda.
-3. En uno o dos minutos tendrás la dirección `https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/`.
+2. Ve a **Settings → Pages** y en **Source** elige **GitHub Actions**.
+3. El workflow `.github/workflows/pages.yml` publica la app con cada cambio en `main` (también puedes lanzarlo desde la pestaña **Actions**). La dirección será `https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/`.
+
+Si la carpeta `.github` no se sube (es oculta), usa **Add file → Create new file**, escribe `.github/workflows/pages.yml` como nombre y pega el contenido.
 
 ## Instalar en Android
 
@@ -33,5 +35,8 @@ Reproductor de música **local** para entrenar. Funciona en Android como app ins
 - `manifest.webmanifest`: nombre, colores e íconos para instalarla.
 - `sw.js`: permite abrirla sin conexión.
 - `icons/`: íconos de la app.
+- `.github/workflows/pages.yml`: publica la app en GitHub Pages.
+- `.nojekyll`: hace que GitHub Pages publique los archivos tal cual.
+- `CHANGELOG.md`: historial de cambios.
 
 Licencia: MIT.
