@@ -12,75 +12,76 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.9'
-
-      - name: Crear el proyecto Android
+      - name: Preparar la app (los archivos viajan dentro del APK)
         run: |
-          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
-          REPO="${GITHUB_REPOSITORY#*/}"
-          if [ "${REPO,,}" = "$OWNER.github.io" ]; then
-            URL="https://$OWNER.github.io/"
-          else
-            URL="https://$OWNER.github.io/$REPO/"
-          fi
-          echo "La app abrirá $URL"
-          curl -fsS "${URL}manifest.webmanifest" > /dev/null
-
-          mkdir -p android/app/src/main/res/drawable-nodpi
-          cp icons/icon-512.png android/app/src/main/res/drawable-nodpi/ic_launcher.png
-
-          cat > android/settings.gradle <<EOF
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          include ':app'
-          EOF
-
-          echo "android.useAndroidX=true" > android/gradle.properties
-
-          cat > android/app/build.gradle <<EOF
-          plugins { id 'com.android.application' version '8.7.3' }
-          android {
-              namespace 'io.github.mimusicagym'
-              compileSdk 35
-              defaultConfig {
-                  applicationId 'io.github.mimusicagym'
-                  minSdk 23
-                  targetSdk 35
-                  versionCode $GITHUB_RUN_NUMBER
-                  versionName '1.$GITHUB_RUN_NUMBER'
-              }
+          mkdir www
+          cp -r index.html manifest.webmanifest icons www/
+          # Dentro del APK no hace falta el service worker (evita versiones viejas en caché)
+          sed -i "s/^if ('serviceWorker'.*$//" www/index.html
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "io.github.mimusicagym",
+            "appName": "Mi Música Gym",
+            "webDir": "www",
+            "server": { "androidScheme": "https" },
+            "android": { "backgroundColor": "#151618" }
           }
-          dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }
           EOF
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+          npx cap add android
+          npx cap sync android
 
-          cat > android/app/src/main/AndroidManifest.xml <<EOF
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application android:label="Mi Música Gym" android:icon="@drawable/ic_launcher">
-                  <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
-                      android:exported="true">
-                      <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                          android:value="$URL" />
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
+      - name: Íconos, pantalla de carga y firma fija
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          python3 - <<'EOF'
+          import glob, os
+          from PIL import Image
+          res = 'android/app/src/main/res/'
+          icono = Image.open('icons/icon-512.png').convert('RGBA')
+          mask = Image.open('icons/maskable-512.png').convert('RGBA')
+          for p in glob.glob(res + 'mipmap-*/ic_launcher*'):
+              if p.endswith('.xml'): continue
+              im = Image.open(p); fmt, size = im.format, im.size
+              src = mask if 'foreground' in os.path.basename(p) else icono
+              src.resize(size, Image.LANCZOS).save(p, format=fmt)
+          for p in glob.glob(res + 'drawable*/splash.png'):
+              fmt, (w, h) = Image.open(p).format, Image.open(p).size
+              fondo = Image.new('RGBA', (w, h), '#151618')
+              lado = int(min(w, h) * 0.3)
+              fondo.alpha_composite(icono.resize((lado, lado), Image.LANCZOS), ((w - lado) // 2, (h - lado) // 2))
+              fondo.convert('RGB').save(p, format=fmt)
+          EOF
+          sed -i 's/#FFFFFF/#151618/I' android/app/src/main/res/values/ic_launcher_background.xml
+          sed -i "s/versionCode 1$/versionCode $GITHUB_RUN_NUMBER/" android/app/build.gradle
+          cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs { fija { storeFile file('../../android.keystore'); storePassword 'musicagym'; keyAlias 'musicagym'; keyPassword 'musicagym' } }
+              buildTypes { debug { signingConfig signingConfigs.fija } }
+          }
           EOF
 
       - name: Compilar
-        run: gradle -p android assembleDebug
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk Mi-Musica-Gym.apk
 
       - uses: actions/upload-artifact@v7
         with:
           name: mi-musica-gym-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Mi-Musica-Gym.apk
           if-no-files-found: error
