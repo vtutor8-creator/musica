@@ -1,5 +1,13 @@
 # Cambios
 
+
+## v7
+
+- Intervalos de trabajo y descanso con rondas: la música baja de volumen en el descanso, con aviso y vibración.
+- Bloqueo táctil: se desbloquea manteniendo pulsado.
+- «Añadir a la cola» desde el menú de cada canción.
+- Orden «Más escuchadas».
+
 ## v6
 
 - El modo aleatorio ya no repite canciones hasta sonar todas; «Anterior» vuelve a la que sonó antes.

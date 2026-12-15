@@ -92,6 +92,10 @@ footer{box-shadow:0 -14px 34px rgba(0,0,0,.55)}
 }
 .sheet{border:0;border-radius:14px 14px 0 0;background:var(--panel);color:var(--chalk);padding:14px;width:100%;max-width:640px;margin:auto auto 0}
 .sheet::backdrop{background:rgba(0,0,0,.6)}
+.sheet label{display:flex;justify-content:space-between;align-items:center;margin-top:8px}.sheet input{width:5.5em;text-align:center}
+#lock{position:fixed;inset:0;z-index:99;background:rgba(21,22,24,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;text-align:center;touch-action:none;user-select:none}
+#lock p{font-size:2.2em;font-weight:800;margin:0;white-space:pre-line}
+#unlock{padding:18px 26px;background:var(--chalk);color:var(--bg);font-weight:800}
 .sheet p{margin:0 0 4px;font-weight:800;font-size:1.15em}
 .sheet button{display:block;width:100%;text-align:left;margin-top:8px;background:var(--steel);padding:12px 14px}
 @media(min-width:900px){
@@ -115,16 +119,17 @@ footer{box-shadow:0 -14px 34px rgba(0,0,0,.55)}
 <div class="stripe"></div>
 <div class="row">
   <label class="btn">📁 Elegir carpeta<input id="dir" type="file" webkitdirectory multiple hidden></label>
+  <label class="btn">🎵 Elegir canciones<input id="files" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac,.opus" multiple hidden></label>
   <button onclick="mix()">🔀 Mezclar todo</button>
 </div>
 <div id="folder"></div>
 <div class="row rest"><span>Descanso entre series:</span>
-  <button onclick="rest(45)">45 s</button><button onclick="rest(60)">60 s</button><button onclick="rest(90)">90 s</button><button onclick="rest(120)">2 min</button><button onclick="rest(0)" aria-label="Cancelar descanso">✕</button>
+  <button onclick="rest(45)">45 s</button><button onclick="rest(60)">60 s</button><button onclick="rest(90)">90 s</button><button onclick="rest(120)">2 min</button><button onclick="rest(0)" aria-label="Cancelar descanso o intervalos">✕</button><button onclick="openIv()">⏱ Intervalos</button>
 </div>
 <nav id="tabs"></nav>
 <div class="search">
   <input id="q" type="search" placeholder="Canción, grupo o artista" aria-label="Buscar">
-  <select id="sort" aria-label="Ordenar"><option value="new">Recientes</option><option value="title">Título A-Z</option><option value="artist">Artista A-Z</option></select>
+  <select id="sort" aria-label="Ordenar"><option value="new">Recientes</option><option value="title">Título A-Z</option><option value="artist">Artista A-Z</option><option value="plays">Más escuchadas</option></select>
 </div>
 <p id="msg" role="status"></p>
 <div id="list"></div>
@@ -141,10 +146,12 @@ footer{box-shadow:0 -14px 34px rgba(0,0,0,.55)}
     <button id="sh" aria-pressed="false">🔀<span class="lbl"> Aleatorio</span></button>
     <button id="rp" aria-pressed="false">🔂<span class="lbl"> Repetir</span></button>
     <button id="spd">1×</button>
+    <button id="lk">🔒<span class="lbl"> Bloquear</span></button>
     <button id="wk" aria-pressed="false">🔆<span class="lbl"> Pantalla</span></button>
   </div>
   <audio id="audio" preload="auto"></audio>
 </footer>
+<div id="lock" hidden><p id="lockinfo"></p><button id="unlock">Mantén pulsado para desbloquear</button></div>
 <script>
 const $ = id => document.getElementById(id);
 const audio = $('audio');
@@ -194,7 +201,7 @@ function beep() {
   } catch (e) {}
 }
 function rest(sec) {
-  clearInterval(restT); $('clock').textContent = '';
+  stopIv(); clearInterval(restT); $('clock').textContent = '';
   if (!sec) return;
   try { ctx ||= new AudioContext(); ctx.resume(); } catch (e) {}
   restEnd = Date.now() + sec * 1000; tick(); restT = setInterval(tick, 250);
@@ -205,6 +212,46 @@ function tick() {
   clearInterval(restT); $('clock').textContent = '¡Dale!'; beep(); navigator.vibrate?.([300, 150, 300]);
   setTimeout(() => { if (!restT || Date.now() >= restEnd) $('clock').textContent = ''; }, 4000);
 }
+
+// Intervalos: trabajo y descanso; la música baja en el descanso
+let iv = null, ivT, upNext = [];
+function stopIv() { clearInterval(ivT); if (iv) $('clock').textContent = ''; iv = null; audio.volume = 1; }
+function ivTick() {
+  const l = Math.ceil((iv.end - Date.now()) / 1000);
+  if (l > 0) { $('clock').textContent = (iv.work ? '🔥 ' : '😮‍💨 ') + iv.i + '/' + iv.n + ' · ' + Math.floor(l / 60) + ':' + String(l % 60).padStart(2, '0'); return; }
+  beep(); navigator.vibrate?.([300, 150, 300]);
+  if (iv.work && iv.i >= iv.n) { stopIv(); $('clock').textContent = '¡Listo! 💪'; setTimeout(() => { if (!iv) $('clock').textContent = ''; }, 5000); return; }
+  if (iv.work && iv.r) { iv.work = false; audio.volume = .25; }
+  else { iv.work = true; iv.i++; audio.volume = 1; }
+  iv.end = Date.now() + (iv.work ? iv.w : iv.r) * 1000; ivTick();
+}
+function openIv() {
+  const [w, r, n] = pref.iv || [40, 20, 8];
+  const d = document.createElement('dialog'); d.className = 'sheet';
+  const t = document.createElement('p'); t.textContent = '⏱ Intervalos';
+  const f = (txt, v) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'number'; i.min = 0; i.max = 999; i.inputMode = 'numeric'; i.value = v; l.append(txt, i); return [l, i]; };
+  const [lw, iw] = f('Trabajo (segundos)', w), [lr, ir] = f('Descanso (segundos)', r), [ln, inn] = f('Rondas', n);
+  d.append(t, lw, lr, ln, button('▶ Empezar', () => {
+    const cfg = [Math.max(5, +iw.value || 40), Math.max(0, +ir.value || 0), Math.max(1, +inn.value || 1)];
+    pref.iv = cfg; savePref(); d.close(); rest(0);
+    try { ctx ||= new AudioContext(); ctx.resume(); } catch (e) {}
+    iv = { w: cfg[0], r: cfg[1], n: cfg[2], i: 1, work: true, end: Date.now() + cfg[0] * 1000 };
+    ivT = setInterval(ivTick, 250); ivTick();
+    if (!audio.getAttribute('src')) mix(); else if (audio.paused) audio.play().catch(() => {});
+  }), button('Cancelar', () => d.close()));
+  d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+}
+// Bloqueo táctil: se desbloquea manteniendo pulsado
+let lockT, lockI;
+function lock(on) {
+  $('lock').hidden = !on; clearInterval(lockI);
+  if (on) { const u = () => $('lockinfo').textContent = $('clock').textContent + '\n' + $('title').textContent; u(); lockI = setInterval(u, 500); }
+}
+$('lk').onclick = () => lock(true);
+const un = $('unlock'), hold = () => { clearTimeout(lockT); un.textContent = 'Mantén pulsado para desbloquear'; };
+un.onpointerdown = () => { lockT = setTimeout(() => { hold(); lock(false); }, 900); un.textContent = 'Sigue pulsando…'; };
+un.onpointerup = un.onpointerleave = un.onpointercancel = hold;
+un.oncontextmenu = e => e.preventDefault();
 
 // Base de datos propia (IndexedDB)
 const open = indexedDB.open('miMusica', 1);
@@ -272,6 +319,7 @@ async function loadFolder(list) {
   tx.onabort = () => $('msg').textContent = 'No hay espacio suficiente para guardar.';
 }
 $('dir').onchange = e => { loadFolder(e.target.files); e.target.value = ''; };
+$('files').onchange = e => { loadFolder(e.target.files); e.target.value = ''; };
 
 function button(text, fn, label) {
   const b = document.createElement('button');
@@ -284,6 +332,7 @@ function visible() {
     (s.title + ' ' + s.artist).toLowerCase().includes(q));
   const k = $('sort').value;
   if (k === 'new') out.sort((a, b) => b.id - a.id);
+  else if (k === 'plays') out.sort((a, b) => (b.plays || 0) - (a.plays || 0) || a.title.localeCompare(b.title, 'es'));
   else out.sort((a, b) => a[k].localeCompare(b[k], 'es', { sensitivity: 'base' }) || a.title.localeCompare(b.title, 'es'));
   return out;
 }
@@ -331,6 +380,7 @@ function menu(s) {
       if (cur?.id === s.id) { cur.title = $('title').textContent = s.title; cur.artist = $('artist').textContent = s.artist; if (navigator.mediaSession?.metadata) Object.assign(navigator.mediaSession.metadata, { title: s.title, artist: s.artist }); }
       else queue.filter(x => x.id === s.id).forEach(x => Object.assign(x, s));
     }),
+    mk('➕ Añadir a la cola', () => { if (!queue.length) return play([s], 0); upNext.push(s); $('msg').textContent = '“' + s.title + '” sonará a continuación (' + upNext.length + ' en cola).'; }),
     mk('📋 Añadir a una lista', () => { const n = prompt('Nombre de la lista, por ejemplo Pecho o Cardio (vacío para quitar)', s.list); if (n !== null) { s.list = n.trim(); save(s); } }),
     mk('🗑 Borrar de la app', () => { if (confirm('¿Borrar de la app?')) store().delete(s.id).onsuccess = () => { forget(s.id); load(); }; }),
     button('Cancelar', () => d.close()));
@@ -338,7 +388,7 @@ function menu(s) {
 }
 function save(s) { queue.filter(x => x.id === s.id).forEach(x => Object.assign(x, s)); store().put(s).onsuccess = render; }
 function unload() {
-  audio.pause(); audio.removeAttribute('src'); audio.load(); queue = []; pos = 0; resetShuffle();
+  audio.pause(); audio.removeAttribute('src'); audio.load(); queue = []; upNext = []; pos = 0; resetShuffle();
   $('title').textContent = 'Nada sonando'; $('artist').textContent = 'Elige una canción';
   $('kg').textContent = '♪'; $('disc').style.removeProperty('--c'); $('disc').style.color = '';
   $('cur').textContent = $('dur').textContent = '0:00'; $('seek').value = 0; $('seek').style.setProperty('--p', '0%');
@@ -379,11 +429,13 @@ function start(auto = true, t = 0) {
   $('title').textContent = s.title; $('artist').textContent = s.artist;
   const pl = plate(s); $('disc').style.setProperty('--c', pl.c); $('disc').style.color = pl.t; $('kg').textContent = pl.kg;
   pref.last = s.id; pref.time = t; savePref();
+  if (auto && !t) { const m = songs.find(x => x.id === s.id); if (m) { m.plays = (m.plays || 0) + 1; store().put(m); } }
   render();
 }
 function step(d) {
   if (!queue.length) return;
   if (d < 0 && audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (d > 0 && upNext.length) { queue.splice(pos + 1, 0, upNext.shift()); pos++; start(); return; }
   if (shuffle && queue.length > 1) {
     if (d < 0 && trail.length) pos = trail.pop();
     else {

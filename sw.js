@@ -1,6 +1,6 @@
 // Guarda la app para que abra sin internet. Sube el número de versión al cambiar archivos.
 const PREFIX = 'mi-musica-gym-';
-const CACHE = PREFIX + 'v6';
+const CACHE = PREFIX + 'v7';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icons/favicon-32.png', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;800&display=swap';
 
